@@ -1,7 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { NextRequest, NextResponse } from 'next/server'
 import { TEXT_MODEL, TEXT_GEN_CONFIG } from '@/lib/models'
-import { fetchRealExamples, realExamples, closingSentence, type RealExamples } from '@/lib/insta-examples'
+import { fetchRealExamples, realExamples, closingSentence, BLOCKED_VERBS, type RealExamples } from '@/lib/insta-examples'
 import { toneContext, SHARED_RULES, SELF_CHECK, type Brand, type ContentType } from '@/lib/tone'
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '')
@@ -99,7 +99,7 @@ ullim presents: DFZ (Duty Free Zone)
 📍 BAR UNION @unionseoul
 👤 ESCBR @dj_escbr`
 
-// Closing-sentence verb, picked at random per request so the last line varies run to run.
+// Closing-line vocabulary: a starting point the model may go beyond (learned verbs are added).
 // Imperative "~하세요" endings (not the softer "~해 보세요").
 const CLOSING_VERBS_BASE = [
   '빠져드세요',
@@ -119,8 +119,6 @@ const CLOSING_VERBS: Record<Brand, string[]> = {
   dfz: [...CLOSING_VERBS_BASE, '휩쓸리세요', '압도당하세요', '내던지세요', '잠식되세요', '사로잡히세요', '삼켜지세요'],
 }
 
-// Verbs rejected by the team — never used, even if learned from a post.
-const BLOCKED_VERBS = ['굴복하세요']
 
 // Seed list + verbs learned from published posts (grows automatically).
 function closingVerbPool(brand: Brand, examples: RealExamples): string[] {
@@ -140,14 +138,26 @@ function recentClosings(examples: RealExamples): string[] {
     .filter(Boolean)
 }
 
+const shuffle = <T,>(arr: T[]): T[] => {
+  const a = [...arr]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
 function artistCaptionPrompt(req: GenerateRequest, examples: RealExamples): string {
   const recent = recentClosings(examples)
-  // Skip verbs used in the latest posts so consecutive posts never end the same way.
   const stem = (v: string) => v.replace(/세요$/, '')
-  const all = closingVerbPool(req.brand, examples)
-  const pool = all.filter((v) => !recent.some((c) => c.includes(stem(v))))
-  const choices = pool.length ? pool : all
-  const verb = choices[Math.floor(Math.random() * choices.length)]
+  const usedRecently = (v: string) => recent.some((c) => c.includes(stem(v)))
+  // Vocabulary is a reference, not a whitelist; shuffled per request for variety.
+  const vocab = shuffle(closingVerbPool(req.brand, examples))
+  const lean = vocab.find((v) => !usedRecently(v)) ?? vocab[0]
+  // Every published closing of this brand, as style references (a random handful per request).
+  const refs = shuffle(
+    (examples[req.brand]?.closingSentences ?? []).filter((c) => !BLOCKED_VERBS.some((v) => c.includes(stem(v))))
+  ).slice(0, 10)
   return [
     `You are the copywriter for ${req.brand === 'ullim' ? 'ullim' : 'DFZ (ullim sub-brand)'}.`,
     `TASK: Take the input below (artist biography + event info) and write an Instagram carousel POST caption introducing the artist, following the EXACT format shown.`,
@@ -164,13 +174,19 @@ function artistCaptionPrompt(req: GenerateRequest, examples: RealExamples): stri
     `2. Blank line.`,
     `3. Body: 2~3 sentences. Do NOT copy the input biography sentences verbatim — REWRITE them in the brand's own voice. Extract only the essence (genre, identity, background) and restructure into fresh sentences with varied phrasing and rhythm. Keep all facts accurate; never invent new facts. Third person.`,
     `4. Blank line.`,
-    `5. Exactly ONE closing sentence inviting the reader, with this structure: "그가 [바이오에서 끌어낸 동작]하는 [이 아티스트 사운드의 특징을 담은 명사구]에/를/속으로 ${verb}."`,
-    `   - End with "${verb}." (adjust only the particle before it so it reads naturally).`,
+    `5. Exactly ONE closing sentence pulling the reader into this artist's sound.`,
+    `   - Shape: "그가 [바이오에서 끌어낸 동작]하는 [이 아티스트 사운드의 특징을 담은 명사구]에/를/속으로 [명령형 동사]."`,
+    ...(refs.length
+      ? [`   - Learn the feel of this line from our published closings (style references — do not copy any of them):`, ...refs.map((c) => `     "${c}"`)]
+      : []),
+    `   - Verb: a firm imperative "~하세요" (never the softer "~해 보세요"). Reuse one from the references or this vocabulary, or pick a new verb that fits this artist better. Vocabulary (examples, not a fixed list): ${vocab.join(', ')}.`,
+    `   - For variety, lean toward "${lean}" unless another verb clearly fits this artist better.`,
+    `   - Never use: ${BLOCKED_VERBS.join(', ')}.`,
     `   - The 동작 and 명사구 must come from THIS artist's bio (genre, texture, mood).`,
     ...(recent.length
-      ? [`   - It must NOT repeat the closing of the most recent published post(s):`, ...recent.map((c) => `     "${c}"`)]
+      ? [`   - It must NOT repeat, or reuse the main verb of, the most recent published closing(s):`, ...recent.map((c) => `     "${c}"`)]
       : []),
-    `   - Keep it one sensory, tone-consistent sentence, in a firm imperative "~하세요" voice (never the softer "~해 보세요").`,
+    `   - Keep it one sensory, tone-consistent sentence.`,
     ...(req.brand === 'dfz'
       ? [`   - DFZ: this closing line alone should feel imposing and commanding — a decisive order, not a gentle invitation.`]
       : []),

@@ -12,15 +12,17 @@ export interface ExampleBuckets {
   artistCaptions: string[]
   posterCaptions: string[]
   closingVerbs: string[] // imperative endings learned from ALL published artist captions
+  closingSentences: string[] // every published closing sentence, newest first
 }
 export type RealExamples = Record<Brand, ExampleBuckets>
 
 const FALLBACK_EXAMPLES: RealExamples = {
-  ullim: { ...instaExamples.ullim, closingVerbs: [] },
-  dfz: { ...instaExamples.dfz, closingVerbs: [] },
+  ullim: { ...instaExamples.ullim, closingVerbs: [], closingSentences: [] },
+  dfz: { ...instaExamples.dfz, closingVerbs: [], closingSentences: [] },
 }
 
-const MAX_PER_BUCKET = 4
+// How many recent posts per brand × type go into prompts as tone examples.
+const MAX_EXAMPLES = { artistCaptions: 8, posterCaptions: 6 }
 const IG_CACHE_TTL = 1000 * 60 * 60 * 12 // 12h
 let igCache: { data: RealExamples; at: number } | null = null
 
@@ -62,6 +64,9 @@ const isDfzCaption = (t: string) => /dfz|duty\s*free\s*zone/i.test(t)
 const isArtistCaption = (t: string) => /(을|를)\s*소개합니다/.test(t)
 const isPosterCaption = (t: string) => /english below/i.test(t) || /presents\s*:/i.test(t)
 
+// Closing verbs rejected by the team — never learned or used, even if they appear in a post.
+export const BLOCKED_VERBS = ['굴복하세요']
+
 // Closing sentence = the paragraph right before the "ullim presents" info block.
 export function closingSentence(caption: string): string {
   const paras = caption.split(/\n\s*\n/).map((p) => p.trim())
@@ -69,12 +74,13 @@ export function closingSentence(caption: string): string {
   return i > 0 ? paras[i - 1] : ''
 }
 
-// Final imperative verb of a closing sentence, e.g. "…흐름에 몸을 맡기세요." → "맡기세요".
+// Final imperative verb phrase of a closing sentence, e.g. "…흐름에 몸을 맡기세요." → "몸을 맡기세요".
 // Softer "~해 보세요" endings are skipped (house style is the firm "~하세요").
 export function closingVerb(sentence: string): string {
-  const m = sentence.match(/([가-힣]+세요)[.!]?\s*$/)
+  // Keep a leading object with the verb ("길을 잃으세요", "몸을 맡기세요"), not just the last word.
+  const m = sentence.match(/((?:[가-힣]+[을를]\s+)?[가-힣]+세요)[.!]?\s*$/)
   if (!m || /보세요$/.test(m[1])) return ''
-  return m[1]
+  return m[1].replace(/\s+/g, ' ')
 }
 
 export async function fetchRealExamples(): Promise<RealExamples> {
@@ -116,23 +122,28 @@ export async function fetchRealExamples(): Promise<RealExamples> {
       if (isArtistCaption(caption)) buckets[brand].artistCaptions.push({ c: caption, t: m.timestamp })
       else if (isPosterCaption(caption)) buckets[brand].posterCaptions.push({ c: caption, t: m.timestamp })
     }
-    const trim = (arr: { c: string; t: string }[]) =>
-      arr.sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, MAX_PER_BUCKET).map((x) => x.c)
+    const trim = (arr: { c: string; t: string }[], n: number) =>
+      arr.sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, n).map((x) => x.c)
+    // Every published closing sentence, newest first (the closing line learns from all posts).
+    const closings = (arr: { c: string; t: string }[]) =>
+      Array.from(new Set([...arr].sort((a, b) => (a.t < b.t ? 1 : -1)).map((x) => closingSentence(x.c)).filter(Boolean)))
 
     // Learn closing verbs from every published artist caption (accumulates as posts grow).
     const verbs = (arr: { c: string }[]) =>
-      Array.from(new Set(arr.map((x) => closingVerb(closingSentence(x.c))).filter(Boolean)))
+      Array.from(new Set(arr.map((x) => closingVerb(closingSentence(x.c))).filter((v) => v && !BLOCKED_VERBS.includes(v))))
 
     const data: RealExamples = {
       ullim: {
         closingVerbs: verbs(buckets.ullim.artistCaptions),
-        artistCaptions: trim(buckets.ullim.artistCaptions),
-        posterCaptions: trim(buckets.ullim.posterCaptions),
+        closingSentences: closings(buckets.ullim.artistCaptions),
+        artistCaptions: trim(buckets.ullim.artistCaptions, MAX_EXAMPLES.artistCaptions),
+        posterCaptions: trim(buckets.ullim.posterCaptions, MAX_EXAMPLES.posterCaptions),
       },
       dfz: {
         closingVerbs: verbs(buckets.dfz.artistCaptions),
-        artistCaptions: trim(buckets.dfz.artistCaptions),
-        posterCaptions: trim(buckets.dfz.posterCaptions),
+        closingSentences: closings(buckets.dfz.artistCaptions),
+        artistCaptions: trim(buckets.dfz.artistCaptions, MAX_EXAMPLES.artistCaptions),
+        posterCaptions: trim(buckets.dfz.posterCaptions, MAX_EXAMPLES.posterCaptions),
       },
     }
     handleMap = buildHandleMap(media)
@@ -159,7 +170,11 @@ export function getInstaStatus() {
 }
 
 export function realExamples(examples: RealExamples, brand: Brand, kind: 'artistCaptions' | 'posterCaptions'): string {
-  const list = examples[brand]?.[kind] ?? []
+  const stem = (v: string) => v.replace(/세요$/, '')
+  // Skip posts whose closing uses a blocked verb, so the examples don't teach it back.
+  const list = (examples[brand]?.[kind] ?? []).filter(
+    (c) => !BLOCKED_VERBS.some((v) => closingSentence(c).includes(stem(v)))
+  )
   if (!list.length) return ''
   return [
     ``,
