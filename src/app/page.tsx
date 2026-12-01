@@ -478,6 +478,7 @@ interface InstaStatus {
   lastSource: string
   lastError: string | null
   lastSuccessfulFetchAt: string | null
+  models?: { text: string; ocr: string; thinkingLevel?: string }
   examples: Record<Brand, { artistCaptions: string[]; posterCaptions: string[]; closingVerbs?: string[] }>
 }
 
@@ -528,6 +529,13 @@ function ExamplesPanel() {
                   <span style={{ color: 'var(--error-fg)' }}> · {status.lastError}</span>
                 )}
               </p>
+              {status.models && (
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                  모델: <span style={{ color: 'var(--fg)' }}>{status.models.text}</span>
+                  {status.models.thinkingLevel && ` (thinking ${status.models.thinkingLevel})`}
+                  {' · 문구 읽기 '}<span style={{ color: 'var(--fg)' }}>{status.models.ocr}</span>
+                </p>
+              )}
               {(['ullim', 'dfz'] as const).map((b) => {
                 const verbs = status.examples[b].closingVerbs ?? []
                 if (!verbs.length) return null
