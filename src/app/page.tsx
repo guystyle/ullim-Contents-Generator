@@ -311,7 +311,7 @@ function FieldLabel({ children, optional }: { children: React.ReactNode; optiona
 
 /* ── Carousel splitter: one 2160×1350 Canva export → two 1080×1350 slides + OCR ── */
 
-type Slide = { url: string }
+type Slide = { url: string; blob: Blob } // url: preview only
 
 function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -360,7 +360,7 @@ function CarouselSplitter({ baseName, onText }: { baseName: string; onText: (t: 
         c.height = h
         c.getContext('2d')!.drawImage(img, i * half, 0, half, h, 0, 0, half, h)
         const blob = await canvasToBlob(c, 'image/png')
-        out.push({ url: URL.createObjectURL(blob) })
+        out.push({ url: URL.createObjectURL(blob), blob })
       }
       setSlides(out)
 
@@ -396,13 +396,18 @@ function CarouselSplitter({ baseName, onText }: { baseName: string; onText: (t: 
     }
   }
 
-  // Name the file from the DJ name at save time, not upload time.
+  // Name the file from the DJ name at save time, not upload time. A fresh,
+  // named File URL per save keeps Safari from reusing an earlier filename.
   const download = (s: Slide, i: number) => {
-    const name = (baseName.trim() || 'artist').replace(/[^\w가-힣.-]+/g, '_')
+    const name = `${(baseName.trim() || 'artist').replace(/[^\w가-힣.-]+/g, '_')}_${i + 1}.png`
+    const url = URL.createObjectURL(new File([s.blob], name, { type: 'image/png' }))
     const a = document.createElement('a')
-    a.href = s.url
-    a.download = `${name}_${i + 1}.png`
+    a.href = url
+    a.download = name
+    document.body.appendChild(a)
     a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
 
   return (
