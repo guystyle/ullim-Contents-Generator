@@ -2,10 +2,11 @@ import { GoogleGenerativeAI } from '@google/generative-ai'
 import { NextRequest, NextResponse } from 'next/server'
 import { OCR_MODEL } from '@/lib/models'
 import { lookupHandle } from '@/lib/insta-examples'
+import { searchHandle } from '@/lib/handle-search'
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '')
 
-export const maxDuration = 30
+export const maxDuration = 60
 
 const clean = (s: unknown) => (typeof s === 'string' ? s.trim().replace(/^["'`]+|["'`]+$/g, '').trim() : '')
 
@@ -46,13 +47,18 @@ export async function POST(req: NextRequest) {
     let handle = clean(parsed.handle)
     if (handle && !handle.startsWith('@')) handle = `@${handle}`
     if (!/^@[\w.]+$/.test(handle)) handle = ''
-    let handleSource: 'image' | 'history' | '' = handle ? 'image' : ''
+    let handleSource: 'image' | 'history' | 'search' | '' = handle ? 'image' : ''
     if (!handle && name) {
       handle = await lookupHandle(name)
       if (handle) handleSource = 'history'
     }
-
     const bio = clean(parsed.bio)
+    // Never posted before: look the artist up on the web.
+    if (!handle && name) {
+      handle = await searchHandle(name, bio)
+      if (handle) handleSource = 'search'
+    }
+
     return NextResponse.json({ text: bio, name, handle, handleSource })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error'

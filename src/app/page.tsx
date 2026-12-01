@@ -328,7 +328,7 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
   )
 }
 
-type OcrResult = { text: string; name: string; handle: string; handleSource: 'image' | 'history' | '' }
+type OcrResult = { text: string; name: string; handle: string; handleSource: 'image' | 'history' | 'search' | '' }
 
 function CarouselSplitter({ baseName, onRead }: { baseName: string; onRead: (r: OcrResult) => void }) {
   const [slides, setSlides] = useState<Slide[]>([])
@@ -391,7 +391,7 @@ function CarouselSplitter({ baseName, onRead }: { baseName: string; onRead: (r: 
       if (r.text || r.name) {
         onRead(r)
         setFilled(
-          [r.text && '바이오', r.name && '이름', r.handle && (r.handleSource === 'history' ? '핸들(지난 게시물)' : '핸들')]
+          [r.text && '바이오', r.name && '이름', r.handle && (r.handleSource === 'history' ? '핸들(지난 게시물)' : r.handleSource === 'search' ? '핸들(웹 검색, 확인 필요)' : '핸들')]
             .filter(Boolean)
             .join(', ')
         )
@@ -407,8 +407,9 @@ function CarouselSplitter({ baseName, onRead }: { baseName: string; onRead: (r: 
 
   // Name the file from the DJ name at save time, not upload time. A fresh,
   // named File URL per save keeps Safari from reusing an earlier filename.
+  const fileName = (i: number) => `${(baseName.trim() || 'artist').replace(/[^\w가-힣.-]+/g, '_')}_${i + 1}.png`
   const download = (s: Slide, i: number) => {
-    const name = `${(baseName.trim() || 'artist').replace(/[^\w가-힣.-]+/g, '_')}_${i + 1}.png`
+    const name = fileName(i)
     const url = URL.createObjectURL(new File([s.blob], name, { type: 'image/png' }))
     const a = document.createElement('a')
     a.href = url
@@ -461,7 +462,7 @@ function CarouselSplitter({ baseName, onRead }: { baseName: string; onRead: (r: 
               <button key={s.url} onClick={() => download(s, i)} className="group text-left">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={s.url} alt={`캐러셀 ${i + 1}페이지`} className="w-full rounded-xl" style={{ border: '1px solid var(--border-muted)' }} />
-                <span className="text-[11px] mt-1 block" style={{ color: 'var(--fg-muted)' }}>{i + 1}페이지</span>
+                <span className="text-[11px] mt-1 block" style={{ color: 'var(--fg-muted)' }}>{fileName(i)}</span>
               </button>
             ))}
           </div>
