@@ -24,6 +24,35 @@ const MAX_PER_BUCKET = 4
 const IG_CACHE_TTL = 1000 * 60 * 60 * 12 // 12h
 let igCache: { data: RealExamples; at: number } | null = null
 
+// DJ name → Instagram handle, learned from every published caption
+// ("👤 ESCBR @dj_escbr", lineup lines "21:00 ESCBR @dj_escbr"). Newest post wins.
+let handleMap: Map<string, string> = new Map()
+
+const nameKey = (n: string) =>
+  n.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9가-힣]/g, '')
+
+function buildHandleMap(media: { caption?: string; timestamp: string }[]): Map<string, string> {
+  const map = new Map<string, string>()
+  const sorted = [...media].sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
+  for (const m of sorted) {
+    for (const raw of (m.caption ?? '').split('\n')) {
+      const line = raw.trim()
+      if (!line || line.startsWith('📍')) continue
+      const hit = line.match(/^(?:👤\s*)?(?:\d{1,2}:\d{2}\s+)?([^@]+?)\s+(@[\w.]+)\s*$/)
+      if (!hit) continue
+      const key = nameKey(hit[1])
+      if (key && !map.has(key)) map.set(key, hit[2])
+    }
+  }
+  return map
+}
+
+// Look up a DJ's handle from past posts ('' if never posted).
+export async function lookupHandle(name: string): Promise<string> {
+  await fetchRealExamples()
+  return handleMap.get(nameKey(name)) ?? ''
+}
+
 // Diagnostics for /api/insta-status
 let lastSource: 'live' | 'cache' | 'fallback' | 'none' = 'none'
 let lastError: string | null = null
@@ -106,6 +135,7 @@ export async function fetchRealExamples(): Promise<RealExamples> {
         posterCaptions: trim(buckets.dfz.posterCaptions),
       },
     }
+    handleMap = buildHandleMap(media)
     igCache = { data, at: Date.now() }
     lastSource = 'live'
     lastError = null

@@ -328,10 +328,13 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
   )
 }
 
-function CarouselSplitter({ baseName, onText }: { baseName: string; onText: (t: string) => void }) {
+type OcrResult = { text: string; name: string; handle: string; handleSource: 'image' | 'history' | '' }
+
+function CarouselSplitter({ baseName, onRead }: { baseName: string; onRead: (r: OcrResult) => void }) {
   const [slides, setSlides] = useState<Slide[]>([])
   const [note, setNote] = useState<string | null>(null)
   const [ocrState, setOcrState] = useState<'idle' | 'reading' | 'done' | 'error'>('idle')
+  const [filled, setFilled] = useState('')
   const [drag, setDrag] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -384,8 +387,14 @@ function CarouselSplitter({ baseName, onText }: { baseName: string; onText: (t: 
       })
       const data = await readJson(res)
       if (!res.ok) throw new Error(data.error || 'OCR failed')
-      if (data.text) {
-        onText(data.text)
+      const r = data as OcrResult
+      if (r.text || r.name) {
+        onRead(r)
+        setFilled(
+          [r.text && '바이오', r.name && '이름', r.handle && (r.handleSource === 'history' ? '핸들(지난 게시물)' : '핸들')]
+            .filter(Boolean)
+            .join(', ')
+        )
         setOcrState('done')
       } else {
         setOcrState('error')
@@ -459,7 +468,7 @@ function CarouselSplitter({ baseName, onText }: { baseName: string; onText: (t: 
           <div className="flex items-center justify-between">
             <span className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
               {ocrState === 'reading' && '문구 읽는 중...'}
-              {ocrState === 'done' && '✓ 바이오 입력됨'}
+              {ocrState === 'done' && `✓ 입력됨: ${filled}`}
               {ocrState === 'error' && '문구 읽기 실패'}
             </span>
             <button
@@ -801,7 +810,19 @@ export default function Home() {
           </div>
 
           {/* Canva export → carousel slides + OCR into the bio field */}
-          {isArtistCaption && <CarouselSplitter baseName={djName} onText={setInput} />}
+          {isArtistCaption && <CarouselSplitter
+              baseName={djName}
+              onRead={(r) => {
+                if (r.text) setInput(r.text)
+                // A new image means a new artist: replace the name and drop a stale handle.
+                if (r.name) {
+                  setDjName(r.name)
+                  setDjIg(r.handle)
+                } else if (r.handle) {
+                  setDjIg(r.handle)
+                }
+              }}
+            />}
 
           {/* Bio input — shared by artist-image & artist-caption */}
           {(isImage || isArtistCaption) && (

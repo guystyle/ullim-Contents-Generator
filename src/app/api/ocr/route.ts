@@ -1,12 +1,16 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { NextRequest, NextResponse } from 'next/server'
 import { OCR_MODEL } from '@/lib/models'
+import { lookupHandle } from '@/lib/insta-examples'
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '')
 
 export const maxDuration = 30
 
-// Reads the artist-introduction text off a carousel card image.
+const clean = (s: unknown) => (typeof s === 'string' ? s.trim().replace(/^["'`]+|["'`]+$/g, '').trim() : '')
+
+// Reads the DJ name, Instagram handle (if printed) and intro text off a carousel card image.
+// When the image has no handle, falls back to the handle used in past posts.
 export async function POST(req: NextRequest) {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -20,14 +24,36 @@ export async function POST(req: NextRequest) {
       { inlineData: { data: image, mimeType: mimeType || 'image/jpeg' } },
       [
         'This image is an Instagram carousel artwork (two slides side by side) introducing a DJ.',
-        'Extract ONLY the artist introduction body text, exactly as written (Korean and/or English).',
-        'Exclude: the artist name as a title, dates, venue, @handles, logos, event names, and any decorative text.',
-        'Keep the original wording and line breaks. Do not translate, summarize, or add anything.',
-        'Output only the extracted text, with no quotes or explanation. If there is no such text, output nothing.',
+        'Extract three things, exactly as written in the image:',
+        '- name: the DJ/artist name shown as the title (empty if none).',
+        '- handle: the artist\'s Instagram @handle if printed (empty if none). Never guess one.',
+        '- bio: ONLY the artist introduction body text (Korean and/or English), keeping wording and line breaks.',
+        '  Exclude from bio: the name title, dates, venue, @handles, logos, event names, decorative text.',
+        'Do not translate, summarize, or invent anything.',
+        'Respond ONLY as JSON, no markdown: { "name": "...", "handle": "...", "bio": "..." }',
       ].join('\n'),
     ])
-    const text = result.response.text().trim().replace(/^["'`]+|["'`]+$/g, '').trim()
-    return NextResponse.json({ text })
+
+    const raw = result.response.text().trim().replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim()
+    let parsed: { name?: unknown; handle?: unknown; bio?: unknown } = {}
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      parsed = { bio: raw } // model ignored JSON: treat the whole reply as the bio
+    }
+
+    const name = clean(parsed.name)
+    let handle = clean(parsed.handle)
+    if (handle && !handle.startsWith('@')) handle = `@${handle}`
+    if (!/^@[\w.]+$/.test(handle)) handle = ''
+    let handleSource: 'image' | 'history' | '' = handle ? 'image' : ''
+    if (!handle && name) {
+      handle = await lookupHandle(name)
+      if (handle) handleSource = 'history'
+    }
+
+    const bio = clean(parsed.bio)
+    return NextResponse.json({ text: bio, name, handle, handleSource })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error'
     return NextResponse.json({ error: message }, { status: 500 })
