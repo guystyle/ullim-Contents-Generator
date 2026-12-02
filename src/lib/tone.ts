@@ -20,7 +20,7 @@ const BRAND_IDENTITY: Record<Brand, string> = {
 const TONE_MATRIX: Record<Brand, Record<ContentType, string>> = {
   ullim: {
     'artist-image': `# Tone rules — ullim × 아티스트 이미지
-- 문체: 따뜻한 정중체. 종결어미는 "~합니다 / ~그려냅니다 / ~넘나듭니다"처럼 부드럽게 끝낸다.
+- 문체: 따뜻한 정중체("~ㅂ니다"). 매번 같은 동사로 끝내지 말고, 아티스트에 맞는 다양한 동사로 부드럽게 끝낸다.
 - 어휘: 잔향, 파도, 온기, 공명, 몰입, 연결. 감성적이고 포근한 감각 어휘.
 - 호흡: 여백 있는 단문. 절제된 세련미. 감성에서 시작해 연결로 마무리.`,
     'artist-caption': `# Tone rules — ullim × 아티스트 캡션

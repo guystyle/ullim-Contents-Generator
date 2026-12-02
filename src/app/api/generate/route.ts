@@ -50,7 +50,14 @@ const ARTIST_EXAMPLES: Record<Brand, string> = {
 [EN] From Aarhus to Seoul. Weaving hypnotic grooves and heavy bass, Lurkie moves the crowd with intuitive rhythms drawn from the room's energy.`,
 }
 
+// ullim image-card endings: a vocabulary to vary from, not a whitelist.
+const ULLIM_IMAGE_ENDINGS = [
+  '전합니다', '건넵니다', '엮어냅니다', '채웁니다', '물들입니다', '이어갑니다', '풀어냅니다',
+  '감싸 안습니다', '쌓아 올립니다', '피워냅니다', '녹여냅니다', '넘나듭니다', '들려줍니다', '펼쳐냅니다',
+]
+
 function artistImagePrompt(req: GenerateRequest): string {
+  const ending = ULLIM_IMAGE_ENDINGS[Math.floor(Math.random() * ULLIM_IMAGE_ENDINGS.length)]
   return [
     `You are the copywriter for ${req.brand === 'ullim' ? 'ullim' : 'DFZ (ullim sub-brand)'}.`,
     `TASK: Take the artist's raw biography text below and REFINE it into a clean carousel image card artist introduction.`,
@@ -74,6 +81,12 @@ function artistImagePrompt(req: GenerateRequest): string {
     req.brand === 'dfz'
       ? `- DFZ: if an origin city is present, you may lead with it ("From [city].", "[city] 출신의").`
       : `- ullim: lead with feeling/concept, end on a warm note of connection.`,
+    ...(req.brand === 'ullim'
+      ? [
+          `- ullim ending: do NOT default to "그려냅니다" (overused). Vary the final verb; examples (not a fixed list): ${ULLIM_IMAGE_ENDINGS.join(', ')}.`,
+          `- For variety, lean toward ending with "${ending}" unless another verb clearly fits this artist better.`,
+        ]
+      : []),
     `- English is a natural rewrite, NOT a literal translation of the Korean.`,
     ``,
     SELF_CHECK,
@@ -395,7 +408,7 @@ async function enforceLength(
   for (let i = 0; i < 2 && current.length > max; i++) {
     const prompt =
       lang === 'ko'
-        ? `다음 아티스트 소개 문장을 의미와 톤은 유지하되 반드시 ${min}~${max}자 사이로 줄여줘. 아티스트 이름은 절대 넣지 마.${dryRule} 다른 설명 없이 줄인 문장만 출력해.\n\n현재 ${current.length}자:\n${current}`
+        ? `다음 아티스트 소개 문장을 의미와 톤, 마지막 동사(종결어미)는 그대로 유지하되 반드시 ${min}~${max}자 사이로 줄여줘. 아티스트 이름은 절대 넣지 마.${dryRule} 다른 설명 없이 줄인 문장만 출력해.\n\n현재 ${current.length}자:\n${current}`
         : `Rewrite this artist introduction to STRICTLY ${min}-${max} characters (currently ${current.length}). Keep the meaning and tone. Do not include the artist's name. Output only the rewritten sentence, nothing else.\n\n${current}`
     try {
       const r = await model.generateContent(prompt)
